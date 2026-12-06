@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RigTower · 机器总览</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#262a33;--mut:#8b93a1;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--bar:#3b82f6}
+body{font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:var(--bg);color:#e6e6e6;margin:0;padding:24px}
+header{display:flex;align-items:center;gap:16px;margin-bottom:20px}
+h1{font-size:20px;margin:0}
+#sum{color:var(--mut)}
+header form{margin-left:auto}
+header button{background:none;border:1px solid var(--line);color:var(--mut);border-radius:6px;padding:4px 10px;cursor:pointer}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.top{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.dot{width:9px;height:9px;border-radius:50%}
+.name{font-weight:600;font-size:16px}
+.sub{color:var(--mut);font-size:12px;margin-left:auto}
+.row{display:flex;align-items:center;gap:8px;margin:6px 0}
+.lbl{width:52px;color:var(--mut);font-size:12px;flex:none}
+.meter{flex:1;height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.fill{height:100%;background:var(--bar)}
+.val{width:120px;text-align:right;font-variant-numeric:tabular-nums;font-size:12px;flex:none}
+.gpu{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
+.gname{font-size:12px;color:var(--mut);margin-bottom:4px}
+.procs,.svc{font-size:12px;color:var(--mut);margin-top:4px}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 5px;margin:2px 4px 0 0;color:#cfd3da}
+.empty{color:var(--mut)}
+</style></head>
+<body>
+<header><h1>RigTower</h1><span id="sum"></span>
+<form method="post" action="/logout"><button>退出</button></form></header>
+<div id="grid"></div>
+<script>
+const GB=1024**3;
+const fmtB=b=>b==null?'—':b>=GB?(b/GB).toFixed(b>=100*GB?0:1)+' GB':(b/1024**2).toFixed(0)+' MB';
+const el=(t,c,txt)=>{const e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e};
+function meter(label,pct,text){const r=el('div','row');r.append(el('span','lbl',label));const m=el('div','meter'),f=el('div','fill');
+ const p=Math.max(0,Math.min(100,pct||0));f.style.width=p+'%';if(p>90)f.style.background='var(--bad)';else if(p>75)f.style.background='var(--warn)';
+ m.append(f);r.append(m,el('span','val',text));return r}
+function ago(s){if(s==null)return '从未上报';if(s<60)return Math.round(s)+' 秒前';if(s<3600)return Math.round(s/60)+' 分钟前';return Math.round(s/3600)+' 小时前'}
+function card(m){
+ const c=el('div','card'),top=el('div','top'),dot=el('span','dot');
+ dot.style.background=m.status==='online'?'var(--ok)':m.status==='unknown'?'var(--warn)':'var(--line)';
+ top.append(dot,el('span','name',m.name));
+ top.append(el('span','sub',m.status==='online'?(m.os+' · '+m.arch):(m.status==='unknown'?'未知 · ':'')+ago(m.last_seen_s)));
+ c.append(top);
+ if(m.status==='never'){c.append(el('div','empty','还没装探头'));return c}
+ c.append(meter('CPU',m.cpu_pct,m.cpu_pct+'% · '+m.cores+' 核'));
+ const used=m.mem_total_b-m.mem_available_b;
+ c.append(meter('内存',100*used/m.mem_total_b,fmtB(used)+' / '+fmtB(m.mem_total_b)));
+ for(const d of (m.disks||[]).slice(0,2)){const u=d.total_b-d.available_b;c.append(meter('硬盘',100*u/d.total_b,fmtB(u)+' / '+fmtB(d.total_b)))}
+ for(const g of m.gpus||[]){
+  const box=el('div','gpu');box.append(el('div','gname',g.name+(g.temp_c!=null?' · '+g.temp_c+'°C':'')+(g.power_w!=null?' · '+Math.round(g.power_w)+' W':'')));
+  box.append(meter('显卡',g.util_pct,g.util_pct==null?'—':g.util_pct+'%'));
+  if(g.mem_total_b!=null)box.append(meter('显存',100*g.mem_used_b/g.mem_total_b,fmtB(g.mem_used_b)+' / '+fmtB(g.mem_total_b)));
+  else box.append(el('div','procs','显存：统一内存，看上面的“内存”'));
+  if(g.procs&&g.procs.length){const p=el('div','procs','占卡：');for(const x of g.procs)p.append(el('span','tag',x.name+(x.mem_b!=null?' '+fmtB(x.mem_b):'')));box.append(p)}
+  c.append(box)}
+ const s=m.services||{};const sv=el('div','svc');let any=false;
+ if(s.comfyui){any=true;sv.append(el('span','tag','ComfyUI '+(s.comfyui.ok?('在跑 '+s.comfyui.running+' · 排队 '+s.comfyui.pending):'连不上')))}
+ if(s.ollama){any=true;sv.append(el('span','tag','Ollama '+(s.ollama.ok?(s.ollama.models.length?s.ollama.models.map(x=>x.name).join(', '):'没加载模型'):'连不上')))}
+ if(s.tts){any=true;sv.append(el('span','tag','配音 '+(s.tts.ok?'在':'不在')))}
+ if(any)c.append(sv);
+ return c}
+async function tick(){
+ try{const r=await fetch('/api/live',{credentials:'same-origin'});if(r.status===401){location.reload();return}
+  const d=await r.json();const g=document.getElementById('grid');g.replaceChildren(...d.machines.map(card));
+  const on=d.machines.filter(m=>m.status==='online').length;document.getElementById('sum').textContent=on+' / '+d.machines.length+' 台在线 · '+new Date().toLocaleTimeString()
+ }catch(e){document.getElementById('sum').textContent='连不上总台'}}
+tick();setInterval(tick,5000);
+</script>
+</body></html>

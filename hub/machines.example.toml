@@ -1,0 +1,31 @@
+# One block per device. ips = the Tailscale address(es) its probe pushes from.
+# dispatch: "ok" = AIs may send work there, "readonly" = look only.
+
+[[machine]]
+id = "macmini"
+name = "Mac mini"
+ips = ["100.64.0.1"]
+location = "home"
+always_on = true
+dispatch = "readonly"
+good_at = ["hub", "local services"]
+
+[[machine]]
+id = "gpu5090"
+name = "RTX 5090"
+ips = ["100.64.0.2"]
+location = "home"
+always_on = true
+dispatch = "ok"
+good_at = ["fast image", "video (Wan2.2)"]
+hardware = { gpu = "RTX 5090", vram_gb = 32, os = "Ubuntu 24.04" }
+
+[[machine]]
+id = "spark"
+name = "DGX Spark"
+ips = ["100.64.0.3"]
+location = "home"
+always_on = true
+dispatch = "ok"
+good_at = ["large models", "overnight batch", "TTS"]
+hardware = { gpu = "GB10", unified_memory_gb = 128, os = "Ubuntu 24.04 ARM64" }

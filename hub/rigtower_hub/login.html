@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RigTower</title>
+<style>
+body{font:15px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#0f1115;color:#e6e6e6;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}
+form{background:#171a21;padding:28px;border-radius:12px;width:280px}
+h1{font-size:20px;margin:0 0 16px}
+input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #333;background:#0f1115;color:#e6e6e6;margin-bottom:12px}
+button{width:100%;padding:10px;border:0;border-radius:8px;background:#3b82f6;color:#fff;font-weight:600;cursor:pointer}
+p{color:#f87171;font-size:13px;margin:0 0 10px;display:none}
+</style></head>
+<body><form method="post" action="/login">
+<h1>RigTower</h1>
+<p id="bad">密码不对</p>
+<input type="password" name="password" placeholder="密码" autofocus required>
+<button type="submit">登录</button>
+</form>
+<script>if(location.search.includes('bad=1'))document.getElementById('bad').style.display='block'</script>
+</body></html>
