@@ -5,6 +5,7 @@
   python -m rigtower_hub keys list --config hub.toml
   python -m rigtower_hub keys revoke --config hub.toml --id 3
   python -m rigtower_hub hash-password            (prints a line to paste into hub.toml)
+  python -m rigtower_hub invite --config hub.toml  (prints the one-line install command)
 """
 
 from __future__ import annotations
@@ -42,6 +43,12 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("hash-password")
 
+    iv = sub.add_parser("invite")
+    iv.add_argument("--config", type=Path, required=True)
+    iv.add_argument("--uses", type=int, default=20)
+    iv.add_argument("--hours", type=float, default=24)
+    iv.add_argument("--code-only", action="store_true")
+
     a = ap.parse_args(argv)
 
     if a.cmd == "hash-password":
@@ -67,6 +74,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     ledger = Ledger(settings.ledger_db)
+    if a.cmd == "invite":
+        import time as _t
+        code = security.new_invite()
+        ledger.add_invite(security.hash_key(code), _t.time() + a.hours * 3600, a.uses)
+        if a.code_only:
+            print(code)
+        else:
+            print(f"curl -fsSL {settings.hub_url}/install.sh | sh -s -- {code}")
+            print(f"(valid {a.hours:g} h, {a.uses} machines)", file=sys.stderr)
+        return 0
     if a.kcmd == "add":
         if a.role == "reader":
             machines = load_machines(settings.machines_file)

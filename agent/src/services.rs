@@ -8,8 +8,12 @@ use serde::Deserialize;
 
 use crate::report::{clean_model, ComfyUi, Ollama, OllamaModel, Services as Out, Up};
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize)]
 pub struct ServicesConfig {
+    /// Also look for ComfyUI and Ollama on their default local ports; a service found this
+    /// way is reported only while it answers (explicitly set URLs are always reported).
+    #[serde(default = "yes")]
+    pub auto: bool,
     /// e.g. "http://127.0.0.1:8188"
     pub comfyui_url: Option<String>,
     /// e.g. "http://127.0.0.1:11434"
@@ -17,6 +21,19 @@ pub struct ServicesConfig {
     /// e.g. "127.0.0.1:8790" (only checks the port answers)
     pub tts_addr: Option<String>,
 }
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for ServicesConfig {
+    fn default() -> Self {
+        ServicesConfig { auto: true, comfyui_url: None, ollama_url: None, tts_addr: None }
+    }
+}
+
+const COMFYUI_DEFAULT: &str = "http://127.0.0.1:8188";
+const OLLAMA_DEFAULT: &str = "http://127.0.0.1:11434";
 
 pub struct Services {
     cfg: ServicesConfig,
@@ -55,9 +72,19 @@ impl Services {
     }
 
     pub fn read(&self) -> Out {
+        let comfyui = match self.cfg.comfyui_url.as_deref() {
+            Some(u) => Some(self.comfyui(u)),
+            None if self.cfg.auto => Some(self.comfyui(COMFYUI_DEFAULT)).filter(|c| c.ok),
+            None => None,
+        };
+        let ollama = match self.cfg.ollama_url.as_deref() {
+            Some(u) => Some(self.ollama(u)),
+            None if self.cfg.auto => Some(self.ollama(OLLAMA_DEFAULT)).filter(|o| o.ok),
+            None => None,
+        };
         Out {
-            comfyui: self.cfg.comfyui_url.as_deref().map(|u| self.comfyui(u)),
-            ollama: self.cfg.ollama_url.as_deref().map(|u| self.ollama(u)),
+            comfyui,
+            ollama,
             tts: self.cfg.tts_addr.as_deref().map(|a| Up { ok: port_open(a) }),
         }
     }

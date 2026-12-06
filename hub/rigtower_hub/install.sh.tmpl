@@ -1,0 +1,64 @@
+#!/bin/sh
+# RigTower probe installer, served by your hub over Tailscale.
+#   curl -fsSL __HUB__/install.sh | sh -s -- <invite code>
+# Linux: asks for this machine's sudo password once (to install a system service).
+# macOS: no password; runs under your account and starts at login.
+set -eu
+HUB="__HUB__"
+CODE=$(printf '%s' "${1:-}" | tr -cd 'A-Za-z0-9-')
+[ -n "$CODE" ] || { echo "用法: curl -fsSL $HUB/install.sh | sh -s -- <邀请码>"; exit 1; }
+
+OS=$(uname -s); ARCH=$(uname -m)
+case "$OS-$ARCH" in
+  Linux-x86_64) T=linux-x86_64 ;;
+  Linux-aarch64|Linux-arm64) T=linux-aarch64 ;;
+  Darwin-arm64) T=macos-aarch64 ;;
+  *) echo "暂不支持这种机器: $OS $ARCH"; exit 1 ;;
+esac
+
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+echo "RigTower: 下载探头 ($T)…"
+curl -fsS "$HUB/dl/rigtower-agent-$T" -o "$TMP/rigtower-agent"
+curl -fsS "$HUB/dl/SHA256SUMS" -o "$TMP/SUMS"
+want=$(grep " rigtower-agent-$T\$" "$TMP/SUMS" | cut -d' ' -f1)
+if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$TMP/rigtower-agent" | cut -d' ' -f1)
+else got=$(shasum -a 256 "$TMP/rigtower-agent" | cut -d' ' -f1); fi
+[ -n "$want" ] && [ "$want" = "$got" ] || { echo "校验失败，停止安装"; exit 1; }
+chmod 755 "$TMP/rigtower-agent"
+
+HOST=$( (hostname -s 2>/dev/null || hostname) | tr -cd 'A-Za-z0-9.-')
+echo "RigTower: 用邀请码登记 $HOST…"
+curl -fsS -X POST "$HUB/v1/join?format=text" -H 'content-type: application/json' \
+  --data "{\"code\":\"$CODE\",\"hostname\":\"$HOST\",\"os\":\"$OS\",\"arch\":\"$ARCH\"}" -o "$TMP/join" \
+  || { echo "登记失败：邀请码不对、用完或过期了"; exit 1; }
+ID=$(sed -n 1p "$TMP/join"); sed -n 2p "$TMP/join" > "$TMP/key"; chmod 600 "$TMP/key"
+echo "RigTower: 这台机器的编号是 $ID"
+
+if [ "$OS" = Linux ]; then
+  curl -fsS "$HUB/dl/install-linux.sh" -o "$TMP/install-linux.sh"
+  SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO=sudo
+  echo "RigTower: 安装系统服务（可能会问这台机器的密码）…"
+  $SUDO bash "$TMP/install-linux.sh" install --binary "$TMP/rigtower-agent" --sha256 "$got" \
+    --hub "$HUB" --machine "$ID" --key-file "$TMP/key"
+else
+  D="$HOME/Library/Application Support/RigTower"
+  P="$HOME/Library/LaunchAgents/dev.rigtower.agent.plist"
+  mkdir -p "$D" "$HOME/Library/LaunchAgents"; chmod 700 "$D"
+  cp "$TMP/rigtower-agent" "$D/rigtower-agent"
+  codesign -v "$D/rigtower-agent" 2>/dev/null || codesign -s - -f "$D/rigtower-agent"
+  cp "$TMP/key" "$D/agent.key"; chmod 600 "$D/agent.key"
+  printf 'hub_url = "%s"\nmachine_id = "%s"\nkey_file = "%s/agent.key"\ninterval_s = 5\n' "$HUB" "$ID" "$D" > "$D/agent.toml"
+  cat > "$P" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.rigtower.agent</string>
+  <key>ProgramArguments</key><array><string>$D/rigtower-agent</string><string>--config</string><string>$D/agent.toml</string></array>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardErrorPath</key><string>$D/agent.log</string>
+</dict></plist>
+EOF
+  launchctl bootout "gui/$(id -u)/dev.rigtower.agent" 2>/dev/null || true
+  launchctl bootstrap "gui/$(id -u)" "$P"
+fi
+echo "RigTower: 装好了。打开 $HUB 看看。"

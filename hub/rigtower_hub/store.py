@@ -27,6 +27,20 @@ CREATE TABLE IF NOT EXISTS events (
   action TEXT NOT NULL,
   detail TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS machines (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  ips TEXT NOT NULL,
+  os TEXT NOT NULL DEFAULT '',
+  arch TEXT NOT NULL DEFAULT '',
+  added_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS invites (
+  code_hash TEXT PRIMARY KEY,
+  expires_at REAL NOT NULL,
+  uses_left INTEGER NOT NULL,
+  created_at REAL NOT NULL
+);
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
   BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
@@ -100,6 +114,37 @@ class Ledger:
             "SELECT id, name, role, coalesce(machine_id,'-'), datetime(created_at,'unixepoch'), "
             "CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'revoked' END FROM keys ORDER BY id"
         ).fetchall()
+
+    # ---- invites + machines that joined with one ----
+
+    def add_invite(self, code_hash: str, expires_at: float, uses: int) -> None:
+        with self.lock:
+            self.c.execute("INSERT INTO invites(code_hash, expires_at, uses_left, created_at) VALUES (?,?,?,?)",
+                           (code_hash, expires_at, uses, time.time()))
+            self._event("admin", "invite.add", f"uses={uses} expires={int(expires_at)}")
+
+    def use_invite(self, code_hash: str, now: float) -> bool:
+        with self.lock:
+            cur = self.c.execute(
+                "UPDATE invites SET uses_left = uses_left - 1 WHERE code_hash=? AND uses_left > 0 AND expires_at > ?",
+                (code_hash, now))
+            return bool(cur.rowcount)
+
+    def joined_machines(self) -> list[tuple]:
+        return self.c.execute("SELECT id, name, ips, os, arch FROM machines ORDER BY added_at").fetchall()
+
+    def save_machine(self, mid: str, name: str, ips: list[str], os_: str, arch: str) -> None:
+        with self.lock:
+            self.c.execute(
+                "INSERT INTO machines(id, name, ips, os, arch, added_at) VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(id) DO UPDATE SET ips=excluded.ips, os=excluded.os, arch=excluded.arch",
+                (mid, name, json.dumps(ips), os_, arch, time.time()))
+
+    def revoke_machine_readers(self, mid: str) -> int:
+        with self.lock:
+            cur = self.c.execute("UPDATE keys SET revoked_at=? WHERE machine_id=? AND role='reader' AND revoked_at IS NULL",
+                                 (time.time(), mid))
+            return cur.rowcount
 
     def event(self, actor: str, action: str, detail: str = "") -> None:
         with self.lock:

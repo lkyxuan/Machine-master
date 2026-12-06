@@ -16,7 +16,18 @@ _TEXT_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def new_key() -> str:
-    return "pdk_" + secrets.token_urlsafe(32)
+    return "rtk_" + secrets.token_urlsafe(32)
+
+
+def new_invite() -> str:
+    """Easy to read aloud and type: rt-XXXX-XXXX-XXXX (no 0/O/1/I)."""
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    groups = ["".join(secrets.choice(alphabet) for _ in range(4)) for _ in range(3)]
+    return "rt-" + "-".join(groups)
+
+
+def norm_invite(code: str) -> str:
+    return code.strip().upper().replace("RT-", "rt-", 1)
 
 
 def hash_key(key: str) -> str:

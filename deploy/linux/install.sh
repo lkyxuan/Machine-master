@@ -96,7 +96,8 @@ MemoryMax=64M
 WantedBy=multi-user.target
 EOF
     systemctl daemon-reload
-    systemctl enable --now rigtower-agent
+    systemctl enable rigtower-agent
+    systemctl restart rigtower-agent
     sleep 2; systemctl --no-pager --lines=5 status rigtower-agent || true
     ;;
   upgrade)

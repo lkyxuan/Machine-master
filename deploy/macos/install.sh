@@ -90,7 +90,6 @@ case $cmd in
     if [[ ! -f $DATA/hub.toml ]]; then
       printf 'bind_host = "%s"\nbind_port = 8787\ndata_dir = "data"\nmachines_file = "machines.toml"\nadmin_password_hash = ""\n' "$bind" > $DATA/hub.toml
     fi
-    [[ -f $DATA/machines.toml ]] || cp "$src/hub/machines.example.toml" $DATA/machines.toml
     chown -R $ACCT $DATA; chmod -R go-rwx $DATA
     plist dev.rigtower.hub $ROOT/hub/.venv/bin/python -m rigtower_hub serve --config $DATA/hub.toml
     echo "hub installed. Config: $DATA/hub.toml  Machines: $DATA/machines.toml"

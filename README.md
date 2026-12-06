@@ -9,6 +9,30 @@ Status and (soon) a unified GPU queue for every machine I own, for all my AIs.
   Receives reports, shows a live page (owner login), serves `/v1/machines` to AIs (read key).
 - `deploy/` — install / upgrade / uninstall scripts (run with sudo by the owner).
 
+## Install
+
+On the hub Mac (needs Rust + cargo-zigbuild + `brew install python@3.13`):
+
+```sh
+git clone https://github.com/lkyxuan/rigtower ~/rigtower && ~/rigtower/deploy/up.sh
+```
+
+It builds the probes, asks for the Mac password once, installs the hub and this Mac's probe,
+and prints one line for every other machine:
+
+```sh
+curl -fsSL http://<hub tailscale ip>:8787/install.sh | sh -s -- rt-XXXX-XXXX-XXXX
+```
+
+Linux asks for its sudo password once (system service); macOS installs under your account with
+no password. New invite codes: the "加机器" button on the web page. The hub serves the installer
+and binaries over Tailscale only; codes are single-purpose (24 h, 20 machines) and a machine that
+joins gets its own reader key, bound to its Tailscale address. Optional
+`~/rigtower-local/machines.toml` (never committed) names known machines; see
+`hub/machines.example.toml`.
+
+The probe finds ComfyUI (127.0.0.1:8188) and Ollama (127.0.0.1:11434) by itself.
+
 ## Build the probe (on the Mac mini, owner account)
 
 ```sh

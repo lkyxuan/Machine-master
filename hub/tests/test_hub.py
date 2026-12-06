@@ -194,3 +194,76 @@ def test_events_append_only(env):
 def test_healthz(env):
     c, *_ = env
     assert c.get("/healthz").text == "ok"
+
+
+def _invite(st, uses=2, hours=1, clock=None):
+    code = security.new_invite()
+    st.ledger.add_invite(security.hash_key(code), (clock.t if clock else time.time()) + hours * 3600, uses)
+    return code
+
+
+def test_join_flow(env):
+    c, keys, clock, st = env
+    st.settings.join_allow_hosts = ("testclient",)
+    code = _invite(st, clock=clock)
+    # testclient is gpu5090's address in machines.toml -> it re-joins as gpu5090
+    r = c.post("/v1/join", json={"code": code.lower(), "hostname": "whatever", "os": "Linux", "arch": "x86_64"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["machine_id"] == "gpu5090"
+    # old reader key for gpu5090 is revoked, new one works
+    assert push(c, keys["r5090"][0], report(), clock).status_code == 401
+    assert push(c, d["key"], report(), clock).status_code == 204
+
+
+def test_join_new_machine_and_text_format(env):
+    c, keys, clock, st = env
+    st.settings.join_allow_hosts = ("testclient",)
+    st.machines["gpu5090"].ips.remove("testclient")
+    code = _invite(st, clock=clock)
+    r = c.post("/v1/join?format=text", json={"code": code, "hostname": "MacBook-Air; rm -rf", "os": "Darwin", "arch": "arm64"})
+    assert r.status_code == 200
+    mid, key = r.text.split("\n")[:2]
+    assert mid == "macbook-air--rm--rf"[:24].strip("-") or mid.startswith("macbook-air")
+    assert key.startswith("rtk_")
+    ms = c.get("/v1/machines", headers=auth(keys["ai"][0])).json()["machines"]
+    assert any(m["id"] == mid for m in ms)
+
+
+def test_join_rejects(env):
+    c, keys, clock, st = env
+    # not from tailnet
+    assert c.post("/v1/join", json={"code": "rt-AAAA-BBBB-CCCC", "hostname": "x"}).status_code == 403
+    st.settings.join_allow_hosts = ("testclient",)
+    assert c.post("/v1/join", json={"code": "rt-AAAA-BBBB-CCCC", "hostname": "x"}).status_code == 403
+    code = _invite(st, uses=1, clock=clock)
+    assert c.post("/v1/join", json={"code": code, "hostname": "x"}).status_code == 200
+    assert c.post("/v1/join", json={"code": code, "hostname": "x"}).status_code == 403  # used up
+    code2 = _invite(st, uses=5, hours=1, clock=clock)
+    clock.t += 3601
+    assert c.post("/v1/join", json={"code": code2, "hostname": "x"}).status_code == 403  # expired
+    for _ in range(10):
+        c.post("/v1/join", json={"code": "rt-ZZZZ-ZZZZ-ZZZZ", "hostname": "x"})
+    assert c.post("/v1/join", json={"code": code2, "hostname": "x"}).status_code == 429
+
+
+def test_install_sh_and_dl(env, tmp_path):
+    c, keys, clock, st = env
+    assert c.get("/install.sh").status_code == 403
+    st.settings.join_allow_hosts = ("testclient",)
+    t = c.get("/install.sh").text
+    assert "http://127.0.0.1:8787" in t and "__HUB__" not in t
+    assert c.get("/dl/../hub.toml").status_code == 404
+    assert c.get("/dl/rigtower-agent-linux-x86_64").status_code == 404
+    st.settings.dist_dir.mkdir(parents=True, exist_ok=True)
+    (st.settings.dist_dir / "rigtower-agent-linux-x86_64").write_bytes(b"bin")
+    assert c.get("/dl/rigtower-agent-linux-x86_64").content == b"bin"
+
+
+def test_web_invite(env):
+    c, keys, clock, st = env
+    assert c.post("/api/invite", headers={"x-rigtower": "1"}).status_code == 401
+    c.post("/login", data={"password": "correct horse battery"}, follow_redirects=False)
+    assert c.post("/api/invite").status_code == 403
+    d = c.post("/api/invite", headers={"x-rigtower": "1"}).json()
+    assert d["code"].startswith("rt-") and "install.sh | sh -s -- " in d["command"]

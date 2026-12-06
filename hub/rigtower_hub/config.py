@@ -34,6 +34,17 @@ class Settings:
     max_body_bytes: int = 16 * 1024
     min_push_interval_s: float = 0.8
     raw_keep_s: int = 3600
+    # Where /v1/join and /install.sh are allowed from: the Tailscale ranges.
+    join_nets: tuple[str, ...] = ("100.64.0.0/10", "fd7a:115c:a1e0::/48")
+    join_allow_hosts: tuple[str, ...] = ()  # extra literal hosts (tests)
+
+    @property
+    def dist_dir(self) -> Path:
+        return self.data_dir / "dist"
+
+    @property
+    def hub_url(self) -> str:
+        return f"http://{self.bind_host}:{self.bind_port}"
 
     @property
     def ledger_db(self) -> Path:
@@ -61,6 +72,7 @@ def load_settings(path: Path) -> Settings:
         machines_file=(base / raw.get("machines_file", "machines.toml")).resolve(),
         admin_password_hash=raw.get("admin_password_hash", ""),
         stale_after_s=int(raw.get("stale_after_s", 30)),
+        join_allow_hosts=tuple(raw.get("join_allow_hosts", ())),
     )
     s.data_dir.mkdir(parents=True, exist_ok=True)
     return s

@@ -8,13 +8,18 @@ Endpoints in step 1a:
   GET  /                     owner web page (login required)
   POST /login, POST /logout  owner session
   GET  /api/live             same data as /v1/machines, for the logged-in page
+  POST /api/invite           owner makes an invite code (logged in)
+  POST /v1/join              a new machine trades an invite code for its own reader key
+  GET  /install.sh, /dl/*    the one-line installer and probe binaries (Tailscale only)
 
 Nothing here can change a machine. The hub never connects to any machine.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import re
 import threading
 import time
 from collections import defaultdict, deque
@@ -22,7 +27,7 @@ from pathlib import Path
 from typing import Callable
 
 from fastapi import FastAPI, Form, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import ValidationError
 
 from . import security
@@ -33,14 +38,22 @@ from .store import Ledger, Metrics
 SESSION_COOKIE = "rigtower_session"
 PAGE = (Path(__file__).parent / "page.html").read_text()
 LOGIN_PAGE = (Path(__file__).parent / "login.html").read_text()
+INSTALL_SH = (Path(__file__).parent / "install.sh.tmpl").read_text()
+DIST_FILES = {"rigtower-agent-linux-x86_64", "rigtower-agent-linux-aarch64", "rigtower-agent-macos-aarch64",
+              "SHA256SUMS", "install-linux.sh"}
+HOST_RE = re.compile(r"[^a-z0-9-]")
 
 
 class State:
     def __init__(self, settings: Settings, clock: Callable[[], float]):
         self.settings = settings
         self.clock = clock
-        self.machines: dict[str, Machine] = load_machines(settings.machines_file)
+        self.machines: dict[str, Machine] = load_machines(settings.machines_file) if settings.machines_file.exists() else {}
         self.ledger = Ledger(settings.ledger_db)
+        for mid, name, ips, os_, arch in self.ledger.joined_machines():
+            if mid not in self.machines:
+                self.machines[mid] = Machine(id=mid, name=name, ips=json.loads(ips), always_on=False)
+        self.join_fails: dict[str, deque] = defaultdict(deque)
         self.metrics = Metrics(settings.metrics_db, settings.raw_keep_s)
         self.secret = settings.session_secret()
         self.live: dict[str, dict] = {}  # machine_id -> {"at": hub receipt time, "r": cleaned report}
@@ -198,6 +211,82 @@ def create_app(settings: Settings, clock: Callable[[], float] = time.time) -> Fa
             raise HTTPException(401, "login required")
         now = st.clock()
         return {"now": now, "machines": [machine_view(st, m, now) for m in st.machines.values()]}
+
+    def tailnet_only(request: Request) -> str:
+        src = request.client.host if request.client else ""
+        if src in settings.join_allow_hosts:
+            return src
+        try:
+            ip = ipaddress.ip_address(src)
+        except ValueError:
+            raise HTTPException(403, "Tailscale only")
+        if not any(ip in ipaddress.ip_network(n) for n in settings.join_nets):
+            raise HTTPException(403, "Tailscale only")
+        return src
+
+    @app.get("/install.sh", response_class=PlainTextResponse)
+    def install_sh(request: Request):
+        tailnet_only(request)
+        return PlainTextResponse(INSTALL_SH.replace("__HUB__", settings.hub_url), media_type="text/x-shellscript")
+
+    @app.get("/dl/{name}")
+    def download(name: str, request: Request):
+        tailnet_only(request)
+        if name not in DIST_FILES or not (settings.dist_dir / name).is_file():
+            raise HTTPException(404, "not found")
+        return FileResponse(settings.dist_dir / name, media_type="application/octet-stream")
+
+    @app.post("/v1/join")
+    async def join(request: Request):
+        src = tailnet_only(request)
+        now = st.clock()
+        fails = st.join_fails[src]
+        while fails and now - fails[0] > 600:
+            fails.popleft()
+        if len(fails) >= 10:
+            raise HTTPException(429, "too many bad codes, wait 10 minutes")
+        body = await request.body()
+        if len(body) > 2048:
+            raise HTTPException(413, "too large")
+        try:
+            d = json.loads(body)
+            code, host = str(d["code"]), str(d.get("hostname", ""))
+            os_, arch = security.clean_text(str(d.get("os", "")), 16), security.clean_text(str(d.get("arch", "")), 16)
+        except (ValueError, KeyError, TypeError):
+            raise HTTPException(422, "need code and hostname")
+        if not st.ledger.use_invite(security.hash_key(security.norm_invite(code)), now):
+            fails.append(now)
+            st.ledger.event("join", "join.bad_code", src)
+            raise HTTPException(403, "invite code wrong, used up or expired")
+        with st.lock:
+            existing = next((m for m in st.machines.values() if src in m.ips), None)
+            if existing:
+                mid = existing.id
+            else:
+                base = HOST_RE.sub("-", host.lower()).strip("-")[:24] or "machine"
+                mid, n = base, 2
+                while mid in st.machines:
+                    mid, n = f"{base}-{n}", n + 1
+                st.machines[mid] = Machine(id=mid, name=security.clean_text(host, 32) or mid, ips=[src], always_on=False)
+            m = st.machines[mid]
+        st.ledger.save_machine(mid, m.name, m.ips, os_, arch)
+        old = st.ledger.revoke_machine_readers(mid)
+        key = security.new_key()
+        st.ledger.add_key(mid, "reader", mid, security.hash_key(key))
+        st.ledger.event("join", "machine.join", f"id={mid} src={src} replaced_keys={old}")
+        if request.query_params.get("format") == "text":
+            return PlainTextResponse(f"{mid}\n{key}\n")
+        return {"machine_id": mid, "key": key}
+
+    @app.post("/api/invite")
+    def api_invite(request: Request):
+        if not logged_in(request):
+            raise HTTPException(401, "login required")
+        if request.headers.get("x-rigtower") != "1":
+            raise HTTPException(403, "bad request origin")
+        code = security.new_invite()
+        st.ledger.add_invite(security.hash_key(code), st.clock() + 24 * 3600, 20)
+        return {"code": code, "command": f"curl -fsSL {settings.hub_url}/install.sh | sh -s -- {code}", "expires_h": 24, "uses": 20}
 
     @app.post("/login")
     def login(request: Request, password: str = Form(...)):

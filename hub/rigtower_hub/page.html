@@ -7,7 +7,7 @@ body{font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;backgro
 header{display:flex;align-items:center;gap:16px;margin-bottom:20px}
 h1{font-size:20px;margin:0}
 #sum{color:var(--mut)}
-header form{margin-left:auto}
+#add{margin-left:auto}
 header button{background:none;border:1px solid var(--line);color:var(--mut);border-radius:6px;padding:4px 10px;cursor:pointer}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
@@ -28,7 +28,12 @@ header button{background:none;border:1px solid var(--line);color:var(--mut);bord
 </style></head>
 <body>
 <header><h1>RigTower</h1><span id="sum"></span>
+<button id="add">加机器</button>
 <form method="post" action="/logout"><button>退出</button></form></header>
+<div id="invite" style="display:none;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:16px">
+<div style="color:var(--mut);margin-bottom:6px">在新机器的终端里粘贴这一行（24 小时内有效，可装 20 台）：</div>
+<code id="cmd" style="display:block;user-select:all;word-break:break-all;font-size:13px"></code>
+<button id="copy" style="margin-top:8px">复制</button></div>
 <div id="grid"></div>
 <script>
 const GB=1024**3;
@@ -67,6 +72,11 @@ async function tick(){
   const d=await r.json();const g=document.getElementById('grid');g.replaceChildren(...d.machines.map(card));
   const on=d.machines.filter(m=>m.status==='online').length;document.getElementById('sum').textContent=on+' / '+d.machines.length+' 台在线 · '+new Date().toLocaleTimeString()
  }catch(e){document.getElementById('sum').textContent='连不上总台'}}
+document.getElementById('add').onclick=async()=>{
+ const r=await fetch('/api/invite',{method:'POST',credentials:'same-origin',headers:{'x-rigtower':'1'}});
+ if(!r.ok){alert('没生成出来：'+r.status);return}
+ const d=await r.json();document.getElementById('cmd').textContent=d.command;document.getElementById('invite').style.display='block'};
+document.getElementById('copy').onclick=()=>navigator.clipboard.writeText(document.getElementById('cmd').textContent);
 tick();setInterval(tick,5000);
 </script>
 </body></html>
