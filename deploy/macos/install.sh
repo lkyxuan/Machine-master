@@ -35,7 +35,16 @@ done
 
 ensure_account() {
   if ! id -u $ACCT >/dev/null 2>&1; then
-    sysadminctl -addUser $ACCT -fullName "RigTower service" -shell /usr/bin/false -home /var/empty -roleAccount
+    # macOS role accounts need a name starting with _ and a UID in 450-499; pick the first free one.
+    local uid="" u
+    for u in $(seq 450 499); do
+      dscl . -list /Users UniqueID | awk -v u="$u" '$2 == u { f = 1 } END { exit !f }' || { uid=$u; break; }
+    done
+    [[ -n $uid ]] || die "no free role-account UID in 450-499"
+    # sysadminctl can exit 0 even when it fails, so check the account afterwards.
+    sysadminctl -addUser $ACCT -fullName "RigTower service" -UID "$uid" -GID 20 \
+      -shell /usr/bin/false -home /var/empty -roleAccount || true
+    id -u $ACCT >/dev/null 2>&1 || die "could not create $ACCT (sysadminctl -addUser failed)"
   fi
   install -d -o root -g wheel -m 0755 $ROOT $ROOT/bin
   install -d -o $ACCT -g staff -m 0700 $DATA
