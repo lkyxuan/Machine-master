@@ -26,14 +26,14 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 DATA=/usr/local/var/rigtower
 HUBPY=/usr/local/rigtower/hub/.venv/bin/python
 CFG=$DATA/hub.toml
-hub() { sudo -u _rigtower "$HUBPY" -m rigtower_hub "$@"; }
+hub() { (cd /usr/local/rigtower/hub && sudo -u _rigtower "$HUBPY" -m rigtower_hub "$@"); }
 
 "$HERE/deploy/macos/install.sh" hub --src "$HERE" --bind "$bind" --python "$py"
 install -o _rigtower -m 0600 "$machines" $DATA/machines.toml
 
 if ! grep -q 'admin_password_hash = "scrypt' $CFG; then
   echo "Set the password for the RigTower web page (at least 10 characters):"
-  line=$("$HUBPY" -c 'import sys; sys.path.insert(0, "/usr/local/rigtower/hub"); from rigtower_hub.__main__ import main; sys.exit(main(["hash-password"]))')
+  line=$(cd /usr/local/rigtower/hub && "$HUBPY" -m rigtower_hub hash-password)
   sed -i '' "s|^admin_password_hash = .*|$line|" $CFG
 fi
 launchctl kickstart -k system/dev.rigtower.hub

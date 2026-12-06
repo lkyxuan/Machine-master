@@ -53,6 +53,7 @@ plist() { # label program-args...
   <key>UserName</key><string>$ACCT</string>
   <key>ProgramArguments</key><array>
 $args  </array>
+  <key>WorkingDirectory</key><string>$ROOT/hub</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
