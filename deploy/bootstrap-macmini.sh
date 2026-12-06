@@ -28,7 +28,7 @@ HUBPY=/usr/local/rigtower/hub/.venv/bin/python
 CFG=$DATA/hub.toml
 hub() { sudo -u _rigtower "$HUBPY" -m rigtower_hub "$@"; }
 
-PATH="$(dirname "$py"):$PATH" "$HERE/deploy/macos/install.sh" hub --src "$HERE" --bind "$bind"
+"$HERE/deploy/macos/install.sh" hub --src "$HERE" --bind "$bind" --python "$py"
 install -o _rigtower -m 0600 "$machines" $DATA/machines.toml
 
 if ! grep -q 'admin_password_hash = "scrypt' $CFG; then

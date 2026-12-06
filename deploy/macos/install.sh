@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install/upgrade/uninstall RigTower on macOS. Run with sudo.
 #
-#   sudo ./install.sh hub   --src <repo dir> --bind 100.64.0.1
+#   sudo ./install.sh hub   --src <repo dir> --bind 100.64.0.1 [--python /path/to/python3.11+]
 #   sudo ./install.sh agent --binary ./rigtower-agent --sha256 <hex> --hub http://100.64.0.1:8787 \
 #        --machine macmini --key-file ./macmini.key
 #   sudo ./install.sh upgrade-agent --binary ./rigtower-agent --sha256 <hex>
@@ -23,10 +23,10 @@ die() { echo "error: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "run with sudo"
 
 cmd=${1:-}; shift || true
-src="" bind="" binary="" sha="" hub="" machine="" keyfile=""
+src="" bind="" py="python3" binary="" sha="" hub="" machine="" keyfile=""
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --src) src=$2; shift 2;; --bind) bind=$2; shift 2;;
+    --src) src=$2; shift 2;; --bind) bind=$2; shift 2;; --python) py=$2; shift 2;;
     --binary) binary=$2; shift 2;; --sha256) sha=$2; shift 2;;
     --hub) hub=$2; shift 2;; --machine) machine=$2; shift 2;; --key-file) keyfile=$2; shift 2;;
     *) die "unknown option $1";;
@@ -77,12 +77,12 @@ put_binary() {
 case $cmd in
   hub)
     [[ -d $src/hub/rigtower_hub && -n $bind ]] || die "need --src <repo> and --bind <tailscale ip>"
-    command -v python3 >/dev/null || die "python3 not found"
-    python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || die "need python 3.11+"
+    command -v "$py" >/dev/null || die "$py not found"
+    "$py" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || die "need python 3.11+ (pass --python)"
     ensure_account
     pmset -a sleep 0 disksleep 0
-    rm -rf $ROOT/hub.new; cp -R "$src/hub" $ROOT/hub.new
-    python3 -m venv $ROOT/hub.new/.venv
+    rm -rf $ROOT/hub.new; cp -R "$src/hub" $ROOT/hub.new; rm -rf $ROOT/hub.new/.venv $ROOT/hub.new/tests
+    "$py" -m venv $ROOT/hub.new/.venv
     $ROOT/hub.new/.venv/bin/pip install -q --upgrade pip
     $ROOT/hub.new/.venv/bin/pip install -q -r $ROOT/hub.new/requirements.txt
     rm -rf $ROOT/hub; mv $ROOT/hub.new $ROOT/hub; chown -R root:wheel $ROOT/hub
