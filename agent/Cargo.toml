@@ -1,8 +1,8 @@
 [package]
 name = "rigtower-agent"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "RigTower probe: reads local machine status and pushes it to the RigTower hub. Read-only, push-only, no listening port."
+description = "RigTower probe: reads local machine status and pushes it to the RigTower hub. Serves the fleet view and a read-only MCP on this machine only."
 license = "UNLICENSED"
 publish = false
 
@@ -11,6 +11,7 @@ sysinfo = { version = "0.40", default-features = false, features = ["system", "d
 ureq = { version = "3", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tiny_http = { version = "0.12", default-features = false }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

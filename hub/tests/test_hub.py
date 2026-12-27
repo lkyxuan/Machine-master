@@ -128,7 +128,7 @@ def test_key_cannot_impersonate_other_machine(env):
 
 def test_oversized_and_malformed(env):
     c, keys, clock, _ = env
-    big = report(hostname="x" * 20000)
+    big = report(hostname="x" * 70000)
     assert push(c, keys["r5090"][0], big, clock).status_code == 413
     assert push(c, keys["r5090"][0], {"schema": 1}, clock).status_code == 422
     assert push(c, keys["r5090"][0], report(schema=99), clock).status_code == 422
@@ -267,3 +267,53 @@ def test_web_invite(env):
     assert c.post("/api/invite").status_code == 403
     d = c.post("/api/invite", headers={"x-rigtower": "1"}).json()
     assert d["code"].startswith("rt-") and "install.sh | sh -s -- " in d["command"]
+
+
+REGISTRY = [{"name": "comfyui", "source": "auto", "caps": ["image"], "port": 8188, "ok": True, "on_tailnet": True, "running": 0, "pending": 0,
+             "models": [{"name": "sdxl", "vram_b": 8 << 30, "vram_from": "estimated", "loaded": False}], "note": "a\x00b"}]
+
+
+def test_registry_is_shown_and_cleaned(env):
+    c, keys, clock, _ = env
+    assert push(c, keys["r5090"][0], report(registry=REGISTRY), clock).status_code == 204
+    m = c.get("/v1/machines/gpu5090", headers=auth(keys["ai"][0])).json()
+    assert m["registry"][0]["models"][0]["vram_b"] == 8 << 30
+    assert m["registry"][0]["note"] == "ab"
+    assert m["address"] == "testclient"
+
+
+def test_old_probe_without_registry_still_accepted(env):
+    c, keys, clock, _ = env
+    assert push(c, keys["r5090"][0], report(), clock).status_code == 204
+    assert c.get("/v1/machines/gpu5090", headers=auth(keys["ai"][0])).json()["registry"] == []
+
+
+def test_fleet_for_probes(env):
+    c, keys, clock, _ = env
+    push(c, keys["r5090"][0], report(registry=REGISTRY), clock)
+    r = c.get("/v1/fleet", headers=auth(keys["r5090"][0]))
+    assert r.status_code == 200 and {m["id"] for m in r.json()["machines"]} == {"gpu5090", "spark"}
+    # spark's key used from another address
+    assert c.get("/v1/fleet", headers=auth(keys["rspark"][0])).status_code == 403
+    assert c.get("/v1/fleet").status_code == 401
+    assert c.get("/v1/fleet", headers=auth(keys["ai"][0])).status_code == 200
+
+
+def test_last_report_survives_hub_restart(env):
+    c, keys, clock, st = env
+    push(c, keys["r5090"][0], report(registry=REGISTRY), clock)
+    clock.t += 600
+    again = TestClient(create_app(st.settings, clock=clock))
+    m = again.get("/v1/machines/gpu5090", headers=auth(keys["ai"][0])).json()
+    assert m["status"] == "unknown" and m["last_seen_s"] == 600 and m["registry"][0]["name"] == "comfyui"
+
+
+def test_update_available(env):
+    c, keys, clock, st = env
+    push(c, keys["r5090"][0], report(), clock)
+    see = lambda: c.get("/v1/machines/gpu5090", headers=auth(keys["ai"][0])).json()["update_available"]
+    assert see() is False
+    st.settings.dist_dir.mkdir(parents=True, exist_ok=True)
+    (st.settings.dist_dir / "VERSION").write_text("0.10.0\n")
+    assert see() is True
+    assert not security.older("0.10.0", "0.9.0") and not security.older("1.0.0", "1.0")

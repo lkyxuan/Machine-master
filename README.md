@@ -1,21 +1,59 @@
 # RigTower
 
-Status and (soon) a unified GPU queue for every machine I own, for all my AIs.
+One place that knows every machine I own: which AI services each one runs, how busy it is, and
+which one suits a job. Any AI (or script, or person) can ask any machine about all of them.
 
-- `agent/` — the probe (Rust). One small binary per device. Reads local status every 5 s and
-  pushes it to the hub. Read-only, push-only, never listens on a port, never runs anything,
-  reports program names only, keeps nothing on disk, drops samples while the hub is down.
+- `agent/` — the probe (Rust), one small binary per device. Reads local status and services
+  every 5 s, pushes them to the hub, and keeps the hub's view of all machines. Answers on
+  127.0.0.1:8786 only; while the hub is down it answers with the last view and says how old it is.
 - `hub/` — the hub (Python/FastAPI/SQLite) on the Mac mini, Tailscale address only.
   Receives reports, shows a live page (owner login), serves `/v1/machines` to AIs (read key).
-- `deploy/` — install / upgrade / uninstall scripts (run with sudo by the owner).
+- `deploy/` — install / upgrade / uninstall scripts.
+
+Neither can start, stop or submit work. A queue for the 5090 is the next version; today it shows
+how busy ComfyUI is and how many jobs wait.
+
+## Ask
+
+```sh
+rigtower status                              # every machine
+rigtower services --cap image                # who can make images, with which models
+rigtower which --cap video --model wan2.2    # best machine now, with reasons
+rigtower which --vram-gb 60                  # where would a new model fit
+```
+
+For AIs, the same three questions as a read-only MCP server (`machines`, `services`,
+`which_machine`):
+
+```sh
+claude mcp add --scope user rigtower -- rigtower mcp
+```
+
+## Register a service
+
+ComfyUI (127.0.0.1:8188) and Ollama (127.0.0.1:11434) are found by themselves, with their models.
+Anything else is registered on the machine it runs on, by you or by the service's own start script:
+
+```sh
+rigtower register --name kiki-voice --cap tts --port 8790 --vram-gb 5 --note "Kiki's voice"
+rigtower register --name comfyui --model Illustrious-XL-v2.0=9    # correct a memory need
+rigtower unregister --name kiki-voice
+```
+
+Memory needs are `measured` (loaded now), `declared` (registered) or `estimated` (file size x 1.2).
+Registering again with the same name replaces it. The probe only checks that the port answers.
 
 ## Install
 
 On the hub Mac (needs Rust + cargo-zigbuild + `brew install python@3.13`):
 
 ```sh
-git clone https://github.com/lkyxuan/rigtower ~/rigtower && ~/rigtower/deploy/up.sh
+git clone https://github.com/lkyxuan/Machine-master ~/rigtower && ~/rigtower/deploy/up.sh
 ```
+
+Without a password, under your own account (weaker: programs running as you can read the hub's
+files): `up.sh --user`, then `deploy/macos/set-password.sh` for the web page and
+`deploy/macos/down-user.sh` to stop it.
 
 It builds the probes, asks for the Mac password once, installs the hub and this Mac's probe,
 and prints one line for every other machine:
@@ -31,7 +69,8 @@ joins gets its own reader key, bound to its Tailscale address. Optional
 `~/rigtower-local/machines.toml` (never committed) names known machines; see
 `hub/machines.example.toml`.
 
-The probe finds ComfyUI (127.0.0.1:8188) and Ollama (127.0.0.1:11434) by itself.
+To upgrade, run the same commands again. The page and the API show which probes are older than the
+one the hub hands out (`update_available`); probes do not update themselves.
 
 ## Build the probe (on the Mac mini, owner account)
 
@@ -56,7 +95,9 @@ python -m rigtower_hub keys revoke --config hub.toml --id 3
 python -m rigtower_hub hash-password     # paste the line into hub.toml to enable the web page
 ```
 
-Reader keys are bound to one machine and only accepted from that machine's Tailscale address.
+Reader keys are bound to one machine and only accepted from that machine's Tailscale address. They
+push that machine's report and read the fleet view (`/v1/fleet`). Anything running on a machine can
+ask its local probe without a key.
 
 ## Report format
 

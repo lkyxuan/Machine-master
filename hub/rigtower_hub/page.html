@@ -61,15 +61,21 @@ function card(m){
   else box.append(el('div','procs','显存：统一内存，看上面的“内存”'));
   if(g.procs&&g.procs.length){const p=el('div','procs','占卡：');for(const x of g.procs)p.append(el('span','tag',x.name+(x.mem_b!=null?' '+fmtB(x.mem_b):'')));box.append(p)}
   c.append(box)}
- const s=m.services||{};const sv=el('div','svc');let any=false;
- if(s.comfyui){any=true;sv.append(el('span','tag','ComfyUI '+(s.comfyui.ok?('在跑 '+s.comfyui.running+' · 排队 '+s.comfyui.pending):'连不上')))}
- if(s.ollama){any=true;sv.append(el('span','tag','Ollama '+(s.ollama.ok?(s.ollama.models.length?s.ollama.models.map(x=>x.name).join(', '):'没加载模型'):'连不上')))}
- if(s.tts){any=true;sv.append(el('span','tag','配音 '+(s.tts.ok?'在':'不在')))}
- if(any)c.append(sv);
+ for(const s of m.registry||[]){
+  const box=el('div','gpu'),state=s.ok===true?'可用':s.ok===false?'没响应':'没法检查';
+  const q=s.running==null?'':' · 在跑 '+s.running+' · 排队 '+s.pending;
+  box.append(el('div','gname',s.name+' · '+state+q+(s.port?' · 端口 '+s.port+(s.on_tailnet?'':'（只限本机）'):'')));
+  const caps=el('div','svc');for(const x of s.caps)caps.append(el('span','tag',x));box.append(caps);
+  if(s.note)box.append(el('div','procs',s.note));
+  if(s.models.length){const d=el('details','procs');d.append(el('summary',null,s.models.length+' 个模型'));
+   for(const x of s.models)d.append(el('div',null,x.name+(x.vram_b!=null?' · '+(x.vram_from==='estimated'?'约 ':'')+fmtB(x.vram_b):'')+(x.loaded?' · 已加载':'')));box.append(d)}
+  c.append(box)}
+ if(m.update_available)c.append(el('div','procs','探头有新版本，重新跑一次安装命令就能更新'));
  return c}
 async function tick(){
  try{const r=await fetch('/api/live',{credentials:'same-origin'});if(r.status===401){location.reload();return}
-  const d=await r.json();const g=document.getElementById('grid');g.replaceChildren(...d.machines.map(card));
+  const d=await r.json();const g=document.getElementById('grid');const open=[...g.querySelectorAll('details')].map(x=>x.open);
+  g.replaceChildren(...d.machines.map(card));[...g.querySelectorAll('details')].forEach((x,i)=>{x.open=!!open[i]});
   const on=d.machines.filter(m=>m.status==='online').length;document.getElementById('sum').textContent=on+' / '+d.machines.length+' 台在线 · '+new Date().toLocaleTimeString()
  }catch(e){document.getElementById('sum').textContent='连不上总台'}}
 document.getElementById('add').onclick=async()=>{

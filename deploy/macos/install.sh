@@ -82,6 +82,8 @@ put_binary() {
   codesign -v "$BIN.new" 2>/dev/null || codesign -s - -f "$BIN.new"
   "$BIN.new" --version >/dev/null || die "binary does not run"
   mv -f "$BIN.new" "$BIN"
+  install -d -m 0755 /usr/local/bin
+  ln -sfn "$BIN" /usr/local/bin/rigtower
 }
 
 case $cmd in
@@ -108,7 +110,8 @@ case $cmd in
     ensure_account
     put_binary
     install -o $ACCT -m 0600 "$keyfile" $DATA/agent.key
-    printf 'hub_url = "%s"\nmachine_id = "%s"\nkey_file = "%s/agent.key"\ninterval_s = 5\n' "$hub" "$machine" "$DATA" > $DATA/agent.toml
+    printf 'hub_url = "%s"\nmachine_id = "%s"\nkey_file = "%s/agent.key"\ninterval_s = 5\nstate_dir = "%s/state"\n' "$hub" "$machine" "$DATA" "$DATA" > $DATA/agent.toml
+    install -d -o $ACCT -g staff -m 0700 $DATA/state
     chown $ACCT $DATA/agent.toml; chmod 0600 $DATA/agent.toml
     plist dev.rigtower.agent $BIN --config $DATA/agent.toml
     echo "agent installed."
@@ -119,7 +122,7 @@ case $cmd in
     ;;
   uninstall)
     for l in dev.rigtower.agent dev.rigtower.hub; do launchctl bootout system/$l 2>/dev/null || true; rm -f $LD/$l.plist; done
-    rm -rf $ROOT
+    rm -rf $ROOT; rm -f /usr/local/bin/rigtower
     echo "removed programs. Data kept in $DATA (delete it yourself if you want). Revoke keys on the hub."
     ;;
   *) die "usage: install.sh hub|agent|upgrade-agent|uninstall ...";;
