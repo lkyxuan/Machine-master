@@ -76,7 +76,7 @@ pub struct Registry {
 
 impl Registry {
     pub fn load(file: Option<PathBuf>) -> Self {
-        let list = file
+        let list: Vec<Registration> = file
             .as_ref()
             .and_then(|f| std::fs::read_to_string(f).ok())
             .and_then(|s| match serde_json::from_str(&s) {
