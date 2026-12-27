@@ -84,3 +84,11 @@ def clean_model(s: str) -> str:
 
 def clean_text(s: str, n: int = 64) -> str:
     return _TEXT_RE.sub("", s)[:n]
+
+
+def older(a: str, b: str) -> bool:
+    """Is version a older than b? x.y.z only, like app-foundation's compareVersions."""
+    def parts(v: str) -> list[int]:
+        nums = [int(m.group()) if (m := re.match(r"\d+", p)) else 0 for p in v.split("-")[0].split(".")]
+        return (nums + [0, 0, 0])[:3]
+    return bool(a and b) and parts(a) < parts(b)

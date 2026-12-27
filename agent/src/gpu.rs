@@ -51,17 +51,15 @@ mod imp {
                 let mem = dev.memory_info().ok();
                 // pid -> memory, from compute and graphics process lists.
                 let mut procs: HashMap<u32, Option<u64>> = HashMap::new();
-                for list in [dev.running_compute_processes(), dev.running_graphics_processes()] {
-                    if let Ok(ps) = list {
-                        for p in ps {
-                            let m = match p.used_gpu_memory {
-                                UsedGpuMemory::Used(b) => Some(b),
-                                UsedGpuMemory::Unavailable => None,
-                            };
-                            let e = procs.entry(p.pid).or_insert(None);
-                            if m.is_some() {
-                                *e = m;
-                            }
+                for list in [dev.running_compute_processes(), dev.running_graphics_processes()].into_iter().flatten() {
+                    for p in list {
+                        let m = match p.used_gpu_memory {
+                            UsedGpuMemory::Used(b) => Some(b),
+                            UsedGpuMemory::Unavailable => None,
+                        };
+                        let e = procs.entry(p.pid).or_insert(None);
+                        if m.is_some() {
+                            *e = m;
                         }
                     }
                 }
@@ -69,7 +67,7 @@ mod imp {
                     .into_iter()
                     .map(|(pid, mem_b)| GpuProc { name: sys.proc_name(pid), mem_b })
                     .collect();
-                plist.sort_by(|a, b| b.mem_b.cmp(&a.mem_b));
+                plist.sort_by_key(|p| std::cmp::Reverse(p.mem_b));
                 plist.truncate(32);
                 out.push(Gpu {
                     index: i,

@@ -31,7 +31,7 @@ class Settings:
     machines_file: Path
     admin_password_hash: str  # "scrypt$<salt hex>$<hash hex>", empty = web page disabled
     stale_after_s: int = 30
-    max_body_bytes: int = 16 * 1024
+    max_body_bytes: int = 64 * 1024  # model lists make reports longer
     min_push_interval_s: float = 0.8
     raw_keep_s: int = 3600
     # Where /v1/join and /install.sh are allowed from: the Tailscale ranges.
@@ -41,6 +41,13 @@ class Settings:
     @property
     def dist_dir(self) -> Path:
         return self.data_dir / "dist"
+
+    def dist_version(self) -> str:
+        """Version of the probes this hub hands out ("" = unknown)."""
+        try:
+            return (self.dist_dir / "VERSION").read_text().strip()[:32]
+        except OSError:
+            return ""
 
     @property
     def hub_url(self) -> str:

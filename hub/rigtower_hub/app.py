@@ -1,9 +1,11 @@
 """RigTower hub HTTP app.
 
-Endpoints in step 1a:
+Endpoints:
   POST /v1/readings          probe push (reader key bound to one machine, source IP checked)
   GET  /v1/machines          list machines with live status (read key)
   GET  /v1/machines/{id}     one machine in detail (read key)
+  GET  /v1/fleet             everything about every machine, for the probes to keep a copy
+                             (read key, or a reader key from its own machine)
   GET  /healthz              "ok", no key
   GET  /                     owner web page (login required)
   POST /login, POST /logout  owner session
@@ -40,7 +42,7 @@ PAGE = (Path(__file__).parent / "page.html").read_text()
 LOGIN_PAGE = (Path(__file__).parent / "login.html").read_text()
 INSTALL_SH = (Path(__file__).parent / "install.sh.tmpl").read_text()
 DIST_FILES = {"rigtower-agent-linux-x86_64", "rigtower-agent-linux-aarch64", "rigtower-agent-macos-aarch64",
-              "SHA256SUMS", "install-linux.sh"}
+              "SHA256SUMS", "VERSION", "install-linux.sh"}
 HOST_RE = re.compile(r"[^a-z0-9-]")
 
 
@@ -57,6 +59,7 @@ class State:
         self.metrics = Metrics(settings.metrics_db, settings.raw_keep_s)
         self.secret = settings.session_secret()
         self.live: dict[str, dict] = {}  # machine_id -> {"at": hub receipt time, "r": cleaned report}
+        self.live.update(self.metrics.latest())
         self.last_push: dict[int, float] = {}
         self.login_fails: deque[float] = deque()
         self.lock = threading.Lock()
@@ -77,6 +80,14 @@ def _clean(r: Report) -> dict:
     if oll:
         for m in oll["models"]:
             m["name"] = security.clean_model(m["name"])
+    for s in d["registry"]:
+        s["name"] = security.clean_name(s["name"])
+        s["caps"] = [security.clean_name(c) for c in s["caps"]]
+        s["source"] = security.clean_name(s["source"])
+        s["note"] = security.clean_text(s["note"], 200)
+        for m in s["models"]:
+            m["name"] = security.clean_model(m["name"])
+            m["vram_from"] = security.clean_name(m["vram_from"]) if m["vram_from"] else ""
     d["hostname"] = security.clean_text(d["hostname"])
     d["agent_version"] = security.clean_text(d["agent_version"], 32)
     return d
@@ -87,6 +98,7 @@ def machine_view(st: State, m: Machine, now: float, detail: bool = False) -> dic
     view = {
         "id": m.id,
         "name": m.name,
+        "address": m.ips[0] if m.ips else None,
         "location": m.location,
         "dispatch": m.dispatch,
         "good_at": m.good_at,
@@ -112,6 +124,8 @@ def machine_view(st: State, m: Machine, now: float, detail: bool = False) -> dic
         disks=r["disks"],
         gpus=r["gpus"],
         services=r["services"],
+        registry=r.get("registry", []),
+        update_available=security.older(r["agent_version"], st.settings.dist_version()),
     )
     if detail:
         view.update(net=r["net"], temps=r["temps"], load1=r["cpu"]["load1"], swap_used_b=r["mem"]["swap_used_b"], hostname=r["hostname"])
@@ -196,6 +210,18 @@ def create_app(settings: Settings, clock: Callable[[], float] = time.time) -> Fa
         if m is None:
             raise HTTPException(404, "no such machine")
         return machine_view(st, m, st.clock(), detail=True)
+
+    @app.get("/v1/fleet")
+    def fleet(request: Request):
+        row = bearer(request)
+        if row.role == "reader":
+            m = st.machines.get(row.machine_id or "")
+            if m is None or not request.client or request.client.host not in m.ips:
+                raise HTTPException(403, "source address does not match this machine")
+        elif row.role not in ("read", "queue"):
+            raise HTTPException(403, "key cannot read")
+        now = st.clock()
+        return {"machines": [machine_view(st, m, now, detail=True) for m in list(st.machines.values())]}
 
     # ---- owner web page ----
 

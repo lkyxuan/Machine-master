@@ -3,10 +3,15 @@
 #
 #   ~/rigtower/deploy/up.sh                 (builds the probes here; needs Rust + cargo-zigbuild)
 #   ~/rigtower/deploy/up.sh --dist <dir>    (uses probes built elsewhere by deploy/build-dist.sh)
+#   ~/rigtower/deploy/up.sh --user --dist <dir>
+#        no password: hub and probe run under your own account and start when you log in.
+#        Weaker: programs running as you can read the hub's files.
 #
 # Builds (or takes) the probes, then asks for your Mac password once to install/upgrade the hub and this
 # Mac's probe, and prints the one line to paste on every other machine. Safe to run again.
 set -euo pipefail
+USER_MODE=""
+if [[ ${1:-} == --user ]]; then USER_MODE=1; shift; fi
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 cd "$HERE"
 git pull -q 2>/dev/null || true
@@ -27,6 +32,14 @@ else
   DIST=$(mktemp -d)
   trap 'rm -rf "$DIST"' EXIT
   ./deploy/build-dist.sh "$DIST" >/dev/null
+fi
+
+if [[ -n $USER_MODE ]]; then
+  "$HERE/deploy/macos/up-user.sh" "$HERE" "$BIND" "$PY" "$DIST" "$MACHINES"
+  exit
+fi
+if [[ -f $HOME/Library/LaunchAgents/dev.rigtower.hub.plist ]]; then
+  echo "这台 Mac 已经用 --user 装过总台，先运行 deploy/macos/down-user.sh 停掉它"; exit 1
 fi
 
 echo "== 安装总台和本机探头（输一次这台 Mac 的开机密码）"

@@ -1,7 +1,7 @@
 //! The report the probe sends. Bump SCHEMA when a field changes meaning;
 //! the hub accepts the current and previous schema and ignores unknown fields.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const SCHEMA: u32 = 1;
 
@@ -21,6 +21,51 @@ pub struct Report {
     pub temps: Vec<Temp>,
     pub gpus: Vec<Gpu>,
     pub services: Services,
+    /// Every AI service on this machine, detected or registered, in one shape.
+    pub registry: Vec<ServiceEntry>,
+}
+
+/// One AI service: what it can do, with which models, where, and whether it answers now.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ServiceEntry {
+    pub name: String,
+    /// "auto" (found by the probe), "registered", or "auto+registered".
+    #[serde(default)]
+    pub source: String,
+    /// image, video, llm, vision, embedding, tts, asr, music, ...
+    #[serde(default)]
+    pub caps: Vec<String>,
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// None = cannot be checked (registered without a port).
+    #[serde(default)]
+    pub ok: Option<bool>,
+    /// The port also answers on this machine's Tailscale address, not only on loopback.
+    #[serde(default)]
+    pub on_tailnet: bool,
+    #[serde(default)]
+    pub running: Option<u32>,
+    #[serde(default)]
+    pub pending: Option<u32>,
+    /// Memory the service needs whatever model it runs (declared at registration).
+    #[serde(default)]
+    pub vram_b: Option<u64>,
+    #[serde(default)]
+    pub models: Vec<ModelEntry>,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ModelEntry {
+    pub name: String,
+    #[serde(default)]
+    pub vram_b: Option<u64>,
+    /// "measured" (loaded now), "declared" (registered) or "estimated" (file size x 1.2).
+    #[serde(default)]
+    pub vram_from: String,
+    #[serde(default)]
+    pub loaded: bool,
 }
 
 #[derive(Debug, Serialize, Default)]
@@ -130,6 +175,11 @@ pub fn clean_model(raw: &str) -> String {
         .take(64)
         .collect();
     if s.is_empty() { "?".to_string() } else { s }
+}
+
+/// Free text (notes): no control characters, at most 200 chars.
+pub fn clean_note(raw: &str) -> String {
+    raw.chars().filter(|c| !c.is_control()).take(200).collect()
 }
 
 pub fn clean_path(raw: &str) -> String {

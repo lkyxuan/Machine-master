@@ -1,5 +1,5 @@
 """SQLite storage: ledger.db (keys + append-only events, backed up) and
-metrics.db (raw readings, short retention; history charts come in step 1b)."""
+metrics.db (raw readings, short retention, and the last report of each machine; history charts come in step 1b)."""
 
 from __future__ import annotations
 
@@ -54,6 +54,11 @@ CREATE TABLE IF NOT EXISTS raw (
   data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS raw_m_ts ON raw(machine_id, ts);
+CREATE TABLE IF NOT EXISTS latest (
+  machine_id TEXT PRIMARY KEY,
+  ts REAL NOT NULL,
+  data TEXT NOT NULL
+);
 """
 
 
@@ -164,7 +169,17 @@ class Metrics:
 
     def add(self, machine_id: str, ts: float, data: dict) -> None:
         with self.lock:
-            self.c.execute("INSERT INTO raw(machine_id, ts, data) VALUES (?,?,?)", (machine_id, ts, json.dumps(data, separators=(",", ":"))))
+            # The service list is long and rarely changes: only the latest one is kept.
+            raw = {k: v for k, v in data.items() if k != "registry"}
+            self.c.execute("INSERT INTO raw(machine_id, ts, data) VALUES (?,?,?)", (machine_id, ts, json.dumps(raw, separators=(",", ":"))))
+            self.c.execute("INSERT INTO latest(machine_id, ts, data) VALUES (?,?,?) "
+                           "ON CONFLICT(machine_id) DO UPDATE SET ts=excluded.ts, data=excluded.data",
+                           (machine_id, ts, json.dumps(data, separators=(",", ":"))))
             if ts - self._last_prune > 60:
                 self.c.execute("DELETE FROM raw WHERE ts < ?", (ts - self.keep_s,))
                 self._last_prune = ts
+
+    def latest(self) -> dict[str, dict]:
+        """Last report of every machine, so a hub restart does not forget machines that are off."""
+        rows = self.c.execute("SELECT machine_id, ts, data FROM latest").fetchall()
+        return {mid: {"at": ts, "r": json.loads(data)} for mid, ts, data in rows}

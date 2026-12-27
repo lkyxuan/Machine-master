@@ -1,0 +1,35 @@
+# Layout follows app-foundation's CI.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt pytest httpx
+        working-directory: hub
+      - run: .venv/bin/python -m pytest -q tests
+        working-directory: hub
+
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: agent
+      - run: cargo test --locked
+        working-directory: agent
+      - run: for f in deploy/*.sh deploy/*/*.sh; do bash -n "$f"; done && sh -n hub/rigtower_hub/install.sh.tmpl

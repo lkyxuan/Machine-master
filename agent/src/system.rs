@@ -99,6 +99,7 @@ impl Collector {
         }
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     /// Program name for a pid: name only, never the command line or the user.
     pub fn proc_name(&mut self, pid: u32) -> String {
         let p = Pid::from_u32(pid);

@@ -43,11 +43,12 @@ if [ "$OS" = Linux ]; then
 else
   D="$HOME/Library/Application Support/RigTower"
   P="$HOME/Library/LaunchAgents/dev.rigtower.agent.plist"
-  mkdir -p "$D" "$HOME/Library/LaunchAgents"; chmod 700 "$D"
-  cp "$TMP/rigtower-agent" "$D/rigtower-agent"
+  mkdir -p "$D/state" "$HOME/Library/LaunchAgents"; chmod 700 "$D"
+  cp "$TMP/rigtower-agent" "$D/rigtower-agent.new" && mv -f "$D/rigtower-agent.new" "$D/rigtower-agent"
+  mkdir -p "$HOME/.local/bin" && ln -sfn "$D/rigtower-agent" "$HOME/.local/bin/rigtower"
   codesign -v "$D/rigtower-agent" 2>/dev/null || codesign -s - -f "$D/rigtower-agent"
   cp "$TMP/key" "$D/agent.key"; chmod 600 "$D/agent.key"
-  printf 'hub_url = "%s"\nmachine_id = "%s"\nkey_file = "%s/agent.key"\ninterval_s = 5\n' "$HUB" "$ID" "$D" > "$D/agent.toml"
+  printf 'hub_url = "%s"\nmachine_id = "%s"\nkey_file = "%s/agent.key"\ninterval_s = 5\nstate_dir = "%s/state"\n' "$HUB" "$ID" "$D" "$D" > "$D/agent.toml"
   cat > "$P" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -61,4 +62,4 @@ EOF
   launchctl bootout "gui/$(id -u)/dev.rigtower.agent" 2>/dev/null || true
   launchctl bootstrap "gui/$(id -u)" "$P"
 fi
-echo "RigTower: 装好了。打开 $HUB 看看。"
+echo "RigTower: 装好了。这台机器上可以问：rigtower status"

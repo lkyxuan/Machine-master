@@ -87,6 +87,29 @@ class Services(_M):
     tts: Optional[Up] = None
 
 
+class ModelEntry(_M):
+    name: str = Field(max_length=64)
+    vram_b: Optional[int] = Field(default=None, ge=0, le=2**63)
+    vram_from: str = Field(default="", max_length=16)
+    loaded: bool = False
+
+
+class ServiceEntry(_M):
+    """One AI service, found by the probe or registered on the machine."""
+
+    name: str = Field(max_length=32)
+    source: str = Field(default="", max_length=16)
+    caps: list[str] = Field(default_factory=list, max_length=16)
+    port: Optional[int] = Field(default=None, ge=1, le=65535)
+    ok: Optional[bool] = None
+    on_tailnet: bool = False
+    running: Optional[int] = Field(default=None, ge=0, le=100000)
+    pending: Optional[int] = Field(default=None, ge=0, le=100000)
+    vram_b: Optional[int] = Field(default=None, ge=0, le=2**63)
+    models: list[ModelEntry] = Field(default_factory=list, max_length=128)
+    note: str = Field(default="", max_length=200)
+
+
 class Report(_M):
     schema_: int = Field(alias="schema")
     agent_version: str = Field(max_length=32)
@@ -102,3 +125,4 @@ class Report(_M):
     temps: list[Temp] = Field(default_factory=list, max_length=16)
     gpus: list[Gpu] = Field(default_factory=list, max_length=16)
     services: Services = Field(default_factory=Services)
+    registry: list[ServiceEntry] = Field(default_factory=list, max_length=32)

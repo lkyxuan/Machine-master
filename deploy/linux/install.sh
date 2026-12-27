@@ -9,7 +9,7 @@
 #
 # What it does: creates system user "rigtower" (no shell, no home), puts the binary at
 # /usr/local/bin/rigtower-agent, config + key in /etc/rigtower (only rigtower can read the key),
-# and a hardened systemd service. Opens no port, changes no firewall, touches no other service.
+# and a hardened systemd service. Listens on 127.0.0.1:8786 only, changes no firewall, touches no other service.
 set -euo pipefail
 
 BIN=/usr/local/bin/rigtower-agent
@@ -43,6 +43,7 @@ put_binary() {
   install -o root -g root -m 0755 "$binary" "$BIN.new"
   "$BIN.new" --version >/dev/null || die "binary does not run on this machine"
   mv -f "$BIN.new" "$BIN"
+  ln -sfn "$BIN" /usr/local/bin/rigtower
 }
 
 case $cmd in
@@ -58,6 +59,7 @@ case $cmd in
       echo "machine_id = \"$machine\""
       echo "key_file = \"$ETC/agent.key\""
       echo "interval_s = 5"
+      echo "state_dir = \"/var/lib/rigtower\""
       echo "[services]"
       [[ -n $comfy ]] && echo "comfyui_url = \"$comfy\""
       [[ -n $ollama ]] && echo "ollama_url = \"$ollama\""
@@ -67,7 +69,7 @@ case $cmd in
     chown root:$USER_NAME $ETC/agent.toml; chmod 0640 $ETC/agent.toml
     cat > $UNIT <<EOF
 [Unit]
-Description=RigTower probe (read-only, push-only)
+Description=RigTower probe
 After=network-online.target tailscaled.service
 Wants=network-online.target
 
@@ -77,6 +79,8 @@ Group=$USER_NAME
 ExecStart=$BIN --config $ETC/agent.toml
 Restart=always
 RestartSec=10
+StateDirectory=rigtower
+StateDirectoryMode=0700
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -107,7 +111,8 @@ EOF
     ;;
   uninstall)
     systemctl disable --now rigtower-agent 2>/dev/null || true
-    rm -f $UNIT $BIN
+    rm -f $UNIT $BIN /usr/local/bin/rigtower
+    rm -rf /var/lib/rigtower
     rm -rf $ETC
     systemctl daemon-reload
     id -u $USER_NAME >/dev/null 2>&1 && userdel $USER_NAME || true
