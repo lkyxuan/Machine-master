@@ -38,8 +38,10 @@ impl Fleet {
     }
 
     pub fn set_hub(&mut self, machines: Vec<Value>, t: f64) {
+        // Save at once when a machine or service comes or goes; plain numbers can wait a minute.
+        let changed = outline(&machines) != outline(&self.hub.machines);
         self.hub = Saved { fetched_at: t, machines };
-        if let Some(f) = self.file.as_ref().filter(|_| t - self.saved_at > SAVE_EVERY_S) {
+        if let Some(f) = self.file.as_ref().filter(|_| changed || t - self.saved_at > SAVE_EVERY_S) {
             self.saved_at = t;
             if let Err(e) = write_atomic(f, &serde_json::to_vec(&self.hub).unwrap_or_default()) {
                 eprintln!("rigtower-agent: cannot keep the last view on disk: {e}");
@@ -85,6 +87,20 @@ impl Fleet {
     }
 }
 
+type Outline = (String, bool, Vec<(String, usize)>);
+
+/// Which machines have reported, with which services and how many models.
+fn outline(machines: &[Value]) -> Vec<Outline> {
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    machines
+        .iter()
+        .map(|m| {
+            let services = m["registry"].as_array().into_iter().flatten().map(|s| (text(&s["name"]), s["models"].as_array().map_or(0, Vec::len)));
+            (text(&m["id"]), m["status"] != "never", services.collect())
+        })
+        .collect()
+}
+
 fn round1(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
 }
@@ -124,6 +140,16 @@ mod tests {
         assert_eq!(v["machines"][0]["status"], "unknown");
         assert_eq!(v["machines"][0]["last_seen_s"], 602.0);
         assert_eq!(v["machines"][0]["cpu_pct"], 7);
+        std::fs::remove_file(f).unwrap();
+    }
+
+    #[test]
+    fn new_service_is_saved_at_once() {
+        let f = std::env::temp_dir().join(format!("rigtower-fleet-new-{}.json", std::process::id()));
+        let mut a = Fleet::load(Some(f.clone()), "macmini");
+        a.set_hub(vec![json!({"id": "spark", "status": "never"})], 1000.0);
+        a.set_hub(vec![json!({"id": "spark", "status": "online", "registry": [{"name": "ollama", "models": []}]})], 1005.0);
+        assert_eq!(Fleet::load(Some(f.clone()), "macmini").view(1006.0)["machines"][0]["registry"][0]["name"], "ollama");
         std::fs::remove_file(f).unwrap();
     }
 
