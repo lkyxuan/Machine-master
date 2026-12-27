@@ -147,7 +147,7 @@ fn main() {
     loop {
         std::thread::sleep(interval);
         // Read even while backing off: this machine still answers about itself.
-        let r = build(&cfg.machine_id, &mut sys, &mut gpus, &mut svc, &shared);
+        let mut r = build(&cfg.machine_id, &mut sys, &mut gpus, &mut svc, &shared);
         if lock(&shared).own_ip.is_none() {
             let ip = own_ip(&cfg.hub_url);
             lock(&shared).own_ip = ip;
@@ -155,10 +155,15 @@ fn main() {
         if Instant::now() < next_send {
             continue;
         }
-        let res = http
-            .post(&url)
-            .header("Authorization", &format!("Bearer {key}"))
-            .send_json(&r);
+        let post = |r: &report::Report| http.post(&url).header("Authorization", &format!("Bearer {key}")).send_json(r);
+        let mut res = post(&r);
+        if let Err(ureq::Error::StatusCode(code @ (413 | 422))) = res {
+            // The service list must never hide the machine itself: send the rest without it.
+            eprintln!("rigtower-agent: hub refused the report ({code}); sending it without the service list");
+            r.registry.clear();
+            std::thread::sleep(Duration::from_secs(1)); // the hub's minimum gap between reports
+            res = post(&r);
+        }
         match res {
             Ok(_) => {
                 if failures > 0 {

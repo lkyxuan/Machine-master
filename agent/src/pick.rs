@@ -122,7 +122,9 @@ fn judge(m: &Value, svc: Option<&Value>, ask: &Ask) -> Option<(i64, Value)> {
     if let Some(s) = svc {
         out["service"] = s["name"].clone();
         out["model"] = model_name;
-        out["note"] = s["note"].clone();
+        if s["note"].as_str().is_some_and(|n| !n.is_empty()) {
+            out["note"] = s["note"].clone();
+        }
         if let (true, Some(ip), Some(p)) = (s["on_tailnet"] == true, m["address"].as_str(), s["port"].as_u64()) {
             out["url"] = json!(if ip.contains(':') { format!("http://[{ip}]:{p}") } else { format!("http://{ip}:{p}") });
         }

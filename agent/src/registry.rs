@@ -11,6 +11,10 @@ use crate::report::{clean_model, clean_name, clean_note, ModelEntry, ServiceEntr
 use crate::services::{on_ip, port_open};
 
 const MAX_SERVICES: usize = 24;
+/// Over all registrations together, so a report always fits the hub's size limit.
+const MAX_MODELS: usize = 128;
+/// 16 TB: far above any real need, far below what the hub refuses.
+const MAX_VRAM_B: u64 = 16 << 40;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Registration {
@@ -35,6 +39,12 @@ impl Registration {
         self.name = clean_name(&self.name).to_lowercase();
         if self.name == "?" {
             return Err("name is empty".into());
+        }
+        if self.port == Some(0) {
+            return Err("port 0 is not a port".into());
+        }
+        if self.vram_b.iter().chain(self.models.iter().filter_map(|m| m.vram_b.as_ref())).any(|v| *v > MAX_VRAM_B) {
+            return Err("memory need is too large".into());
         }
         self.caps = self.caps.iter().map(|c| clean_name(c).to_lowercase()).filter(|c| c != "?").take(12).collect();
         self.note = clean_note(&self.note);
@@ -77,6 +87,12 @@ impl Registry {
                 }
             })
             .unwrap_or_default();
+        // The file may have been edited by hand: hold it to the same rules.
+        let list: Vec<Registration> = list
+            .into_iter()
+            .filter_map(|r: Registration| r.cleaned().map_err(|e| eprintln!("rigtower-agent: skipping a registration: {e}")).ok())
+            .take(MAX_SERVICES)
+            .collect();
         Registry { file, list }
     }
 
@@ -89,6 +105,9 @@ impl Registry {
             return Err(format!("at most {MAX_SERVICES} registered services"));
         }
         next.push(r);
+        if next.iter().map(|x| x.models.len()).sum::<usize>() > MAX_MODELS {
+            return Err(format!("at most {MAX_MODELS} registered models on one machine"));
+        }
         self.save(next)
     }
 
@@ -183,6 +202,14 @@ mod tests {
         assert!(r.remove("Kiki-Voice").unwrap());
         assert!(!r.remove("kiki-voice").unwrap());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn values_the_hub_would_refuse_are_refused_here() {
+        assert!(Registration { port: Some(0), ..reg("x") }.cleaned().is_err());
+        assert!(Registration { vram_b: Some(u64::MAX), ..reg("x") }.cleaned().is_err());
+        let m = ModelEntry { name: "m".into(), vram_b: Some(u64::MAX), ..Default::default() };
+        assert!(Registration { models: vec![m], ..reg("x") }.cleaned().is_err());
     }
 
     #[test]
